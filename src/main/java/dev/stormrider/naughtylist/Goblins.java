@@ -58,6 +58,8 @@ final class Goblins implements Listener {
     void restore(Zombie z) { if (has(z)) { z.setRemoveWhenFarAway(false); fleeing.putIfAbsent(z.getUniqueId(), 0); } }
     private boolean has(Entity z) { return z.getPersistentDataContainer().has(loot, PersistentDataType.BYTE_ARRAY); }
 
+    /** carrying loot or running away: doesn't join fights */
+    boolean busy(Zombie z) { return has(z) || fleeing.containsKey(z.getUniqueId()); }
     boolean canTarget(Player pl) {
         Long until = cooldown.get(pl.getUniqueId());
         return until == null || until < System.currentTimeMillis();

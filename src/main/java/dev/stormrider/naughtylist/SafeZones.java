@@ -26,7 +26,7 @@ final class SafeZones {
         return p.b("safe-zones.griefprevention-claims", false) && p.hooks.claim(l);
     }
     private List<Rect> rects(World w, int cx, int cz) {
-        String k = w.getUID() + ":" + cx + ":" + cz;
+        String k = w.getName() + ":" + cx + ":" + cz;
         List<Rect> r = cache.get(k);
         if (r != null) return r;
         int pad = p.i("safe-zones.padding", 6);

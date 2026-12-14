@@ -1,4 +1,4 @@
-# NaughtyList 1.0.0. All damage values are health points (2 = 1 heart).
+# NaughtyList 1.1.0. All damage values are health points (2 = 1 heart).
 worlds: [auto] # auto = XmasWorld generator worlds; or use [world]
 max-mobs-per-world: 80
 safe-zones:
@@ -26,16 +26,26 @@ evil-snowmen:
     volley: {shards: 3, every-seconds: 3, range: 16, damage: 3.0, slowness-level: 3, slowness-seconds: 3}
     slam: {range: 3, damage: 3.0, knockback: 1.2, every-seconds: 4}
     bossbar: true
+    follow-range: 35 # spots players as far away as zombies do (was 24)
+    cross-aggro: {enabled: true, radius: 35} # zombie targets a player -> Abominable joins, and the other way round
+    immune-to-bows: true # arrows, spectral arrows and crossbow bolts/fireworks bounce off (melee still works)
 blizzards:
   enabled: true
   chance-per-night: 0.20
   during-thunderstorms: true
   warning-seconds: 30
   max-minutes: 0
-  frost-overlay: 110 # clamped to 130, no freeze damage
+  frost-overlay: 110 # clamped to 130
   leather-reduces-frost: 0.25
   monster-cap-multiplier: 1.5
   freeze-water: {enabled: true, blocks-per-player: 6, every-seconds: 2, radius: 24}
+  frost-damage: # outdoors in a blizzard with a frosted screen
+    enabled: true
+    delay-seconds: 10     # frosted this long before it starts to hurt
+    interval-seconds: 4   # one hit every N seconds; each leather piece makes it slower, full leather stops it
+    amount: 1.0           # health points per hit (1 = half a heart), freeze damage (ignores armor)
+    min-health: 2         # frost stops at this health (2 = 1 heart); 0 = frost can kill
+    warm-radius: 4        # a lit campfire/soul campfire, lava or fire this close warms you up (a roof does too)
 grinch-goblins:
   enabled: true
   replace-chance: 0.03
@@ -68,8 +78,53 @@ nutcrackers:
   leash: 24
   respawn-minutes: 60
   respawn-player-distance: 32
+# Random night events near a survival player who is outdoors and not in a safe zone.
+# chance-per-minute is rolled once a second per player; cooldowns stop repeats.
+events:
+  enabled: true
+  player-gap-minutes: 3 # at least this long between any two events for one player
+  snowball-ambush: {enabled: true, chance-per-minute: 0.08, player-cooldown-minutes: 10, global-cooldown-seconds: 30, min: 4, max: 6, radius: 6}
+  ice-crack: # only while standing on ice over water (frozen rivers); never in claims, WorldGuard regions or safe zones
+    enabled: true
+    chance-per-minute: 0.5
+    player-cooldown-minutes: 5
+    global-cooldown-seconds: 0
+    radius: 2
+    restore-seconds: 60 # the ice comes back (saved across restarts; skipped if the block changed meanwhile)
+    slowness-seconds: 4
+    slowness-level: 2
+    snowmen-min: 2
+    snowmen-max: 3
+  coal-storm:
+    enabled: true
+    chance-per-minute: 0.05
+    player-cooldown-minutes: 20
+    global-cooldown-seconds: 120
+    seconds: 60
+    radius: 8
+    items-per-second: 2
+    max-items: 40   # falling coal items per storm at once (the coal stays as a bonus)
+    max-active: 3   # storms at once on the server
+    hit-chance: 0.2 # per second, only without a helmet and outdoors
+    damage: 1.0
+    min-health: 2
+    bugs: 3         # coal lumps that hatch into Coal Bugs
+gingerbread-golem: # wakes next to an XmasWorld gingerbread house at night; the house is never damaged
+  enabled: true
+  chance-per-minute: 0.25 # per player within trigger-distance of a house
+  trigger-distance: 24
+  house-cooldown-minutes: 60
+  health: 60
+  scale: 1.5
+  speed: 0.17
+  damage: 6.0
+  knockback: 0.6
+  follow-range: 35
+  xp: 30
+  drops: {cookies-min: 4, cookies-max: 8, sugar-min: 2, sugar-max: 5}
 rewards:
   abominable-kill: []
+  golem-kill: []
   captain-kill: []
   goblin-kill: []
 

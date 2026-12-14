@@ -2,6 +2,16 @@
 
 All notable changes to NaughtyList are documented here. The plugin version is set in `gradle.properties`.
 
+## 1.1.0
+
+- Blizzard frost damage: half a heart every few seconds when fully frosted outdoors. It stops at 1 heart. Roofs, campfires, lava, fire, or leather warm the player.
+- New night events: snowball ambush; ice crack (river ice turns to water for 60 seconds, then refreezes, is saved across restarts, and never replaces blocks that changed); and coal storm (falling coal, a little damage without a helmet, and a few Coal Bugs).
+- New Gingerbread Golem near XmasWorld gingerbread houses. It drops cookies, sugar, and a Gumdrop Button.
+- The Abominable Snowman spots players from 35 blocks, cross-aggros with zombies (including husks, drowned, and goblins), and deflects arrows, spectral arrows, crossbow bolts, and fireworks. Melee and everything else still hurt.
+- New commands: `/naughty event`, `/naughty frost`, `/naughty ice`, and `/naughty spawn golem`.
+- Existing configs keep working. New keys use their defaults; copy the new sections from the updated `config.yml` to change them.
+- Per-world blizzard state and the safe-zone cache are now keyed by world name.
+
 ## 1.0.3
 
 - Coal presents generated before XmasWorld 1.3.0 are recognised even when a Christmas tree's leaves, ornaments or lights replace a couple of the gift box's wool or concrete blocks (some presents under trees in older worlds were missed).

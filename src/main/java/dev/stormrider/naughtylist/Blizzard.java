@@ -6,6 +6,9 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Levelled;
+import org.bukkit.block.data.Lightable;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.weather.WeatherChangeEvent;
@@ -16,12 +19,15 @@ import java.util.*;
 final class Blizzard implements Listener {
     private static final class State { boolean active; int warnUntil = -1, startedAt, spawnLimit = -1; boolean rolledTonight, manual; }
     private final NaughtyListPlugin p;
-    private final Map<UUID, State> states = new HashMap<>();
+    private final Map<String, State> states = new HashMap<>(); // by world name: copied worlds can share a UID
     private final Random rnd = new Random();
     private int clock;
+    /** frost exposure per player: {first tick frosted, last tick seen, last frost hit} */
+    private final Map<UUID, int[]> exposure = new HashMap<>();
+    private static final Set<Material> WARM = EnumSet.of(Material.CAMPFIRE, Material.SOUL_CAMPFIRE, Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.LAVA_CAULDRON);
     Blizzard(NaughtyListPlugin p) { this.p = p; }
-    private State st(World w) { return states.computeIfAbsent(w.getUID(), k -> new State()); }
-    boolean active(World w) { State s = states.get(w.getUID()); return s != null && s.active; }
+    private State st(World w) { return states.computeIfAbsent(w.getName(), k -> new State()); }
+    boolean active(World w) { State s = states.get(w.getName()); return s != null && s.active; }
 
     void warn(World w) {
         State s = st(w);
@@ -92,12 +98,62 @@ final class Blizzard implements Listener {
         Location l = pl.getEyeLocation();
         return l.getBlockY() >= l.getWorld().getHighestBlockYAt(l, HeightMap.MOTION_BLOCKING_NO_LEAVES);
     }
-    private void effects(Player pl) {
-        if (!p.player(pl) || p.zones.safe(pl.getLocation()) || !outdoors(pl)) return;
+    static int leather(Player pl) {
         int leather = 0;
         for (ItemStack it : pl.getInventory().getArmorContents()) if (it != null && it.getType().name().startsWith("LEATHER_")) leather++;
-        int frost = (int) Math.round(Math.min(130, p.i("blizzards.frost-overlay", 110)) * Math.max(0, 1 - leather * p.d("blizzards.leather-reduces-frost", .25)));
-        if (frost > pl.getFreezeTicks()) pl.setFreezeTicks(Math.min(139, frost));
+        return leather;
+    }
+    /** 1 = no protection, 0 = full leather */
+    private double exposed(Player pl) { return Math.max(0, 1 - leather(pl) * p.d("blizzards.leather-reduces-frost", .25)); }
+    /** a lit campfire / soul campfire, lava or fire within warm-radius */
+    boolean warm(Player pl) {
+        int r = Math.max(0, Math.min(8, p.i("blizzards.frost-damage.warm-radius", 4)));
+        Block c = pl.getLocation().getBlock();
+        for (int x = -r; x <= r; x++) for (int y = -2; y <= 2; y++) for (int z = -r; z <= r; z++) {
+            Block b = c.getRelative(x, y, z);
+            if (WARM.contains(b.getType()) && (!(b.getBlockData() instanceof Lightable lt) || lt.isLit())) return true;
+        }
+        return false;
+    }
+    /** for /naughty frost */
+    List<String> frostInfo(Player pl) {
+        int[] e = exposure.get(pl.getUniqueId());
+        boolean live = e != null && clock - e[1] <= 10;
+        return List.of(pl.getName() + ": blizzard=" + active(pl.getWorld()) + ", outdoors=" + outdoors(pl) + ", warm=" + warm(pl) + ", leather=" + leather(pl) + "/4, safeZone=" + p.zones.safe(pl.getLocation()) + ", canHurt=" + p.canHurt(pl),
+                "freezeTicks=" + pl.getFreezeTicks() + ", frosted for " + (live ? (clock - e[0]) / 20 : 0) + " s, frost damage " + (p.b("blizzards.frost-damage.enabled", true) ? "on" : "off")
+                        + " (after " + p.i("blizzards.frost-damage.delay-seconds", 10) + " s, every " + p.d("blizzards.frost-damage.interval-seconds", 4) + " s, min-health " + p.d("blizzards.frost-damage.min-health", 2) + ")");
+    }
+    /** thaw: roofs let vanilla melt the frost; warmth melts it faster */
+    private void thaw(Player pl, boolean fire) {
+        exposure.remove(pl.getUniqueId());
+        if (fire && pl.getFreezeTicks() > 0) pl.setFreezeTicks(Math.max(0, pl.getFreezeTicks() - 20));
+    }
+    private void frostDamage(Player pl, double exposedFraction) {
+        if (!p.b("blizzards.frost-damage.enabled", true) || exposedFraction <= 0) { exposure.remove(pl.getUniqueId()); return; }
+        int[] e = exposure.get(pl.getUniqueId());
+        if (e == null || clock - e[1] > 10) exposure.put(pl.getUniqueId(), e = new int[]{clock, clock, Integer.MIN_VALUE / 2});
+        e[1] = clock;
+        if (clock - e[0] < 20 * p.i("blizzards.frost-damage.delay-seconds", 10)) return;
+        int interval = (int) Math.max(10, Math.round(20 * p.d("blizzards.frost-damage.interval-seconds", 4) / exposedFraction)); // leather slows it down
+        if (clock - e[2] < interval) return;
+        e[2] = clock;
+        double amount = p.d("blizzards.frost-damage.amount", 1.0), min = p.d("blizzards.frost-damage.min-health", 2);
+        if (min > 0) amount = Math.min(amount, pl.getHealth() - min);
+        if (amount > .01) pl.damage(amount, DamageSource.builder(DamageType.FREEZE).build());
+        if (p.b("debug", false)) p.log("Frost damage on " + pl.getName() + ": " + String.format("%.1f", Math.max(0, amount)) + " HP, health now " + String.format("%.1f", pl.getHealth()));
+        pl.sendActionBar(Component.text("You're freezing! Get under a roof, near a campfire, or wear leather.", NamedTextColor.AQUA));
+    }
+    private void effects(Player pl) {
+        if (!p.player(pl) || p.zones.safe(pl.getLocation())) { exposure.remove(pl.getUniqueId()); return; }
+        if (!outdoors(pl)) { thaw(pl, warm(pl)); return; }
+        boolean warm = warm(pl);
+        if (warm) thaw(pl, true);
+        else {
+            double ex = exposed(pl);
+            int frost = (int) Math.round(Math.min(130, p.i("blizzards.frost-overlay", 110)) * ex);
+            if (frost > pl.getFreezeTicks()) pl.setFreezeTicks(Math.min(139, frost));
+            frostDamage(pl, ex);
+        }
         Location l = pl.getLocation().add(0, 1.5, 0);
         pl.spawnParticle(Particle.SNOWFLAKE, l, 40, 5, 2.5, 5, .08);
         pl.spawnParticle(Particle.WHITE_ASH, l, 30, 5, 2.5, 5, .02);

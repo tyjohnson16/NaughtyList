@@ -51,7 +51,7 @@ final class Threats implements Listener {
             attr(s, Attribute.MAX_HEALTH, p.d(pre + "health", big ? 80 : 16));
             s.setHealth(p.d(pre + "health", big ? 80 : 16));
             if (big) { attr(s, Attribute.SCALE, p.d(pre + "scale", 2.5)); attr(s, Attribute.MOVEMENT_SPEED, 0.2); }
-            attr(s, Attribute.FOLLOW_RANGE, big ? 24 : 16);
+            attr(s, Attribute.FOLLOW_RANGE, big ? p.d("evil-snowmen.abominable.follow-range", 35) : 16);
             p.name(s, big ? "The Abominable Snowman" : "Evil Snowman", big);
             ai(s);
         });
@@ -105,7 +105,7 @@ final class Threats implements Listener {
     void restore(Entity e) {
         String t = p.type(e);
         if (t == null) return;
-        if (e instanceof Snowman s) ai(s);
+        if (e instanceof Snowman s) { ai(s); if (t.equals("abominable")) attr(s, Attribute.FOLLOW_RANGE, p.d("evil-snowmen.abominable.follow-range", 35)); }
         if (e instanceof Zombie z && t.equals("goblin")) p.goblins.restore(z);
     }
     @EventHandler public void load(EntitiesLoadEvent e) { for (Entity x : e.getEntities()) restore(x); }
@@ -127,7 +127,7 @@ final class Threats implements Listener {
                 double d = pl.getLocation().distanceSquared(s.getLocation());
                 if (d < bd && p.canHurt(pl) && s.hasLineOfSight(pl)) { bd = d; best = pl; }
             }
-            if (best != null) s.setTarget(best);
+            if (best != null && s.getTarget() != best) { s.setTarget(best); if ("abominable".equals(p.type(s))) spread(s, best); }
             return false;
         }
         public GoalKey<Snowman> getKey() { return key; }
@@ -234,6 +234,62 @@ final class Threats implements Listener {
                 p.reward("captain-kill", k);
             }
             default -> {}
+        }
+    }
+
+    // --- Abominable: zombie cross-aggro and bow/crossbow immunity ---------------------------------
+    private boolean spreading;
+    /** zombies of every kind (goblins too), but not zombified piglins or our gingerbread golem */
+    boolean zombieLike(Entity e) { return e instanceof Zombie && !(e instanceof PigZombie) && !Gingerbread.is(p, e); }
+    /** a zombie that picks a player calls the Abominable over */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void crossAggro(EntityTargetLivingEntityEvent e) {
+        if (spreading || !(e.getTarget() instanceof Player pl) || !(e.getEntity() instanceof Mob m) || m.getTarget() == pl) return;
+        if (zombieLike(m) || "abominable".equals(p.type(m))) spread(m, pl);
+    }
+    /** zombie -> nearby Abominables join; Abominable -> nearby zombies join. Only mobs without a player target. */
+    void spread(Mob from, Player pl) {
+        if (spreading || !p.b("evil-snowmen.abominable.cross-aggro.enabled", true) || !p.canHurt(pl)) return;
+        boolean fromAbominable = "abominable".equals(p.type(from));
+        double r = p.d("evil-snowmen.abominable.cross-aggro.radius", 35);
+        spreading = true;
+        try {
+            for (Entity x : from.getNearbyEntities(r, r, r)) {
+                if (!(x instanceof Mob o) || o.getTarget() instanceof Player || o.getLocation().distanceSquared(from.getLocation()) > r * r) continue;
+                if (fromAbominable ? !zombieLike(o) : !"abominable".equals(p.type(o))) continue;
+                if (o instanceof Zombie z && "goblin".equals(p.type(z)) && (p.goblins.busy(z) || !p.goblins.canTarget(pl))) continue;
+                o.setTarget(pl);
+                if (p.b("debug", false)) p.log("cross-aggro: " + o.getType() + " joins " + from.getType() + " on " + pl.getName());
+            }
+        } finally { spreading = false; }
+    }
+    static boolean bowShot(Entity x) { return x instanceof AbstractArrow && !(x instanceof Trident) || x instanceof Firework; }
+    private final Map<UUID, Integer> lastDeflect = new HashMap<>();
+    private void deflect(Snowman s, Entity shot) {
+        if (shot instanceof AbstractArrow a) {
+            Vector v = a.getVelocity();
+            a.setVelocity(v.multiply(-.25).setY(.3));
+        }
+        if (p.b("debug", false)) p.log("Abominable deflected " + shot.getType());
+        Integer last = lastDeflect.put(s.getUniqueId(), Bukkit.getCurrentTick());
+        if (last != null && Bukkit.getCurrentTick() - last < 3) return;
+        Location l = shot.getLocation();
+        s.getWorld().spawnParticle(Particle.CRIT, l, 12, .2, .2, .2, .3);
+        s.getWorld().spawnParticle(Particle.SNOWFLAKE, l, 10, .2, .2, .2, .05);
+        s.getWorld().playSound(l, Sound.ITEM_SHIELD_BLOCK, 1f, 1.2f);
+    }
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void deflectHit(ProjectileHitEvent e) {
+        if (e.getHitEntity() instanceof Snowman s && "abominable".equals(p.type(s)) && bowShot(e.getEntity()) && p.b("evil-snowmen.abominable.immune-to-bows", true)) {
+            e.setCancelled(true);
+            deflect(s, e.getEntity());
+        }
+    }
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void deflectDamage(EntityDamageByEntityEvent e) {
+        if (e.getEntity() instanceof Snowman s && "abominable".equals(p.type(s)) && bowShot(e.getDamager()) && p.b("evil-snowmen.abominable.immune-to-bows", true)) {
+            e.setCancelled(true);
+            deflect(s, e.getDamager());
         }
     }
 
